@@ -6,16 +6,17 @@ import {
   InsufficientCreditsError,
   RateLimitError,
 } from './errors.ts';
-import type {
-  BatchCheckResponse,
-  CheckAllOptions,
-  CheckOptions,
-  DotslugClientOptions,
-  DotslugPlan,
-  DotslugResult,
-  DotslugUsage,
-  NameCheckResponse,
-  RecommendedPack,
+import {
+  DEEP_SOCIAL_PLATFORMS,
+  type BatchCheckResponse,
+  type CheckAllOptions,
+  type CheckOptions,
+  type DotslugClientOptions,
+  type DotslugPlan,
+  type DotslugResult,
+  type DotslugUsage,
+  type NameCheckResponse,
+  type RecommendedPack,
 } from './types.ts';
 
 export const DEFAULT_BASE_URL = 'https://dotslug.com';
@@ -239,7 +240,14 @@ export class DotslugClient {
   ): Promise<DotslugResult<BatchCheckResponse>> {
     const { chunkSize, ...checkOptions } = options;
     const cleaned = requireNames(names);
-    const limit = checkOptions.deepSocial ? MAX_DEEP_SOCIAL_BATCH_SIZE : MAX_BATCH_SIZE;
+    const hasDeepTargets =
+      Boolean(checkOptions.deepSocial) ||
+      Boolean(
+        checkOptions.handles?.some((h) =>
+          (DEEP_SOCIAL_PLATFORMS as readonly string[]).includes(h),
+        ),
+      );
+    const limit = hasDeepTargets ? MAX_DEEP_SOCIAL_BATCH_SIZE : MAX_BATCH_SIZE;
     const size = chunkSize ?? limit;
     if (!Number.isInteger(size) || size < 1 || size > limit) {
       throw new RangeError(`chunkSize must be an integer between 1 and ${limit}.`);

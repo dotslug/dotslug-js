@@ -177,6 +177,13 @@ describe('DotslugClient', () => {
     assert.deepEqual(data.results.map((r) => r.query), names);
     assert.equal(data.durationMs, 30);
     assert.deepEqual(usage, { remaining: 90, plan: 'prepaid', unitsCharged: 23, warning: null });
+
+    calls.length = 0;
+    await client.checkAll(names.slice(0, 12), { handles: ['instagram'] });
+    assert.deepEqual(
+      calls.map((c) => (JSON.parse(String(c.init.body)) as { names: string[] }).names.length),
+      [10, 2],
+    );
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
