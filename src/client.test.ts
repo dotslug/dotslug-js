@@ -388,6 +388,10 @@ describe('DotslugClient', () => {
       'https://example.com:bad/',
       'https://:443/',
       'https://bad host/',
+      'https:///example.com',
+      'https:example.com/path',
+      'https://999.999.999.999/',
+      'https://bücher.example/',
     ]) {
       const payload = nameResponse('a');
       payload.handles[0]!.profileUrl = badUrl;
@@ -397,6 +401,15 @@ describe('DotslugClient', () => {
       });
       await assert.rejects(badUrlClient.check('a'), APIError);
     }
+
+    const ipv6Payload = nameResponse('a');
+    ipv6Payload.handles[0]!.profileUrl = 'https://[::1]:443/ok';
+    const ipv6Client = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() => json(ipv6Payload, 200)).fetch,
+    });
+    const ipv6Res = await ipv6Client.check('a');
+    assert.equal(ipv6Res.data.handles[0]!.profileUrl, 'https://[::1]:443/ok');
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
