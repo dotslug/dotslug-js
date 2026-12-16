@@ -132,7 +132,7 @@ describe('DotslugClient', () => {
       name: 'launchgrid',
     });
     assert.equal(data.slug, 'launchgrid');
-    assert.deepEqual(usage, { remaining: 12, plan: 'anonymous', unitsCharged: 1, warning: null });
+    assert.deepEqual(usage, { remaining: 12, plan: 'anonymous', unitsCharged: 1, refundStatus: null, warning: null });
   });
 
   it('sends the API key as a Bearer token and honors baseUrl', async () => {
@@ -142,7 +142,7 @@ describe('DotslugClient', () => {
     const call = calls[0]!;
     assert.equal(call.url, 'http://localhost:3000/api/v1/check');
     assert.equal((call.init.headers as Record<string, string>).Authorization, 'Bearer dsl_live_test');
-    assert.deepEqual(usage, { remaining: null, plan: null, unitsCharged: null, warning: null });
+    assert.deepEqual(usage, { remaining: null, plan: null, unitsCharged: null, refundStatus: null, warning: null });
   });
 
   it('checkBatch posts names', async () => {
@@ -176,7 +176,7 @@ describe('DotslugClient', () => {
     assert.equal(data.count, 23);
     assert.deepEqual(data.results.map((r) => r.query), names);
     assert.equal(data.durationMs, 30);
-    assert.deepEqual(usage, { remaining: 90, plan: 'prepaid', unitsCharged: 23, warning: null });
+    assert.deepEqual(usage, { remaining: 90, plan: 'prepaid', unitsCharged: 23, refundStatus: null, warning: null });
 
     calls.length = 0;
     await client.checkAll(names.slice(0, 12), { handles: ['instagram'] });
@@ -184,6 +184,31 @@ describe('DotslugClient', () => {
       calls.map((c) => (JSON.parse(String(c.init.body)) as { names: string[] }).names.length),
       [10, 2],
     );
+  });
+
+  it('parses X-Dotslug-Refund-Status and preserves highest severity across checkAll chunks', async () => {
+    const statuses = ['refund_uncertain', 'debit_uncertain', 'open'];
+    let idx = 0;
+    const { fetch } = mockFetch(({ init }) => {
+      const names = (JSON.parse(String(init.body)) as { names: string[] }).names;
+      const status = statuses[idx++];
+      return json(
+        { results: names.map(nameResponse), count: names.length, durationMs: 5 },
+        200,
+        status ? { 'X-Dotslug-Refund-Status': status } : undefined,
+      );
+    });
+    const client = new DotslugClient({ apiKey: '', fetch });
+    const names = Array.from({ length: 120 }, (_, i) => `n${i}`);
+    const { usage } = await client.checkAll(names);
+    assert.equal(usage.refundStatus, 'debit_uncertain');
+
+    const singleClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() => json(nameResponse('a'), 200, { 'X-Dotslug-Refund-Status': 'open' })).fetch,
+    });
+    const single = await singleClient.check('a');
+    assert.equal(single.usage.refundStatus, 'open');
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {

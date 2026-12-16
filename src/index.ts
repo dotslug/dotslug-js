@@ -54,6 +54,7 @@ export type {
   DomainAvailabilityResult,
   DotslugClientOptions,
   DotslugPlan,
+  DotslugRefundStatus,
   DotslugResult,
   DotslugUsage,
   HandleAvailabilityResult,

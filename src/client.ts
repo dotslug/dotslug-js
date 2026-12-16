@@ -13,6 +13,7 @@ import {
   type CheckOptions,
   type DotslugClientOptions,
   type DotslugPlan,
+  type DotslugRefundStatus,
   type DotslugResult,
   type DotslugUsage,
   type NameCheckResponse,
@@ -58,13 +59,30 @@ function parseIntHeader(headers: Headers, name: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
+const REFUND_STATUS_RANK: Record<string, number> = {
+  open: 1,
+  refund_uncertain: 2,
+  debit_uncertain: 3,
+};
+
+function pickHigherRefundStatus(
+  a: DotslugRefundStatus | null,
+  b: DotslugRefundStatus | null,
+): DotslugRefundStatus | null {
+  if (!a) return b;
+  if (!b) return a;
+  return (REFUND_STATUS_RANK[b] ?? 0) > (REFUND_STATUS_RANK[a] ?? 0) ? b : a;
+}
+
 function parseUsage(headers: Headers): DotslugUsage {
   const plan = headers.get('x-dotslug-plan')?.trim() ?? '';
+  const refundStatus = headers.get('x-dotslug-refund-status')?.trim() ?? '';
   const warning = headers.get('x-dotslug-warning')?.trim() ?? '';
   return {
     remaining: parseIntHeader(headers, 'x-dotslug-remaining'),
     plan: PLANS.includes(plan) ? (plan as DotslugPlan) : null,
     unitsCharged: parseIntHeader(headers, 'x-dotslug-units-charged'),
+    refundStatus: (refundStatus || null) as DotslugRefundStatus | null,
     warning: warning || null,
   };
 }
@@ -255,7 +273,7 @@ export class DotslugClient {
 
     const results: NameCheckResponse[] = [];
     let durationMs = 0;
-    let usage: DotslugUsage = { remaining: null, plan: null, unitsCharged: null, warning: null };
+    let usage: DotslugUsage = { remaining: null, plan: null, unitsCharged: null, refundStatus: null, warning: null };
     let unitsCharged: number | null = null;
     for (let start = 0; start < cleaned.length; start += size) {
       const chunk = await this.checkBatch(cleaned.slice(start, start + size), checkOptions);
@@ -264,7 +282,11 @@ export class DotslugClient {
       if (chunk.usage.unitsCharged !== null) {
         unitsCharged = (unitsCharged ?? 0) + chunk.usage.unitsCharged;
       }
-      usage = { ...chunk.usage, warning: chunk.usage.warning ?? usage.warning };
+      usage = {
+        ...chunk.usage,
+        refundStatus: pickHigherRefundStatus(usage.refundStatus, chunk.usage.refundStatus),
+        warning: chunk.usage.warning ?? usage.warning,
+      };
     }
     return {
       data: { results, count: results.length, durationMs },

@@ -64,6 +64,9 @@ export type HandleTransportTier = 'direct' | 'xfeed' | 'deep_proxy';
 /** Account plan reported in the `X-Dotslug-Plan` header. */
 export type DotslugPlan = 'anonymous' | 'free' | 'prepaid';
 
+/** Unresolved settlement status reported in the `X-Dotslug-Refund-Status` header. */
+export type DotslugRefundStatus = 'open' | 'refund_uncertain' | 'debit_uncertain';
+
 /** Pack suggested by structured 401/402/429 errors. */
 export type RecommendedPack = 'starter_pack' | 'builder_pack' | 'scale_pack';
 
@@ -189,6 +192,8 @@ export type DotslugUsage = {
   plan: DotslugPlan | null;
   /** Units charged by this call (`X-Dotslug-Units-Charged`); summed across chunks for `checkAll`. */
   unitsCharged: number | null;
+  /** Settlement state when a waiver refund or debit commit is unresolved (`X-Dotslug-Refund-Status`). */
+  refundStatus: DotslugRefundStatus | null;
   /** Low-balance or upgrade notice (`X-Dotslug-Warning`). */
   warning: string | null;
 };
