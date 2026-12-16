@@ -176,6 +176,8 @@ async function decodeResponse(response: Response): Promise<JsonRecord> {
   return body;
 }
 
+const VALID_STATUSES = new Set(['available', 'taken', 'uncertain']);
+
 function isPlainObject(value: unknown): value is JsonRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
@@ -192,7 +194,23 @@ function isValidDomainResult(value: unknown): boolean {
     typeof value.tld === 'string' &&
     value.tld.length > 0 &&
     typeof value.status === 'string' &&
-    value.status.length > 0
+    VALID_STATUSES.has(value.status) &&
+    typeof value.method === 'string' &&
+    value.method.length > 0 &&
+    typeof value.cached === 'boolean' &&
+    typeof value.checkedAt === 'string' &&
+    value.checkedAt.trim().length > 0 &&
+    isNonNegativeFinite(value.latencyMs) &&
+    Array.isArray(value.registrars) &&
+    value.registrars.every(isPlainObject) &&
+    'cheapestFirstYear' in value &&
+    (value.cheapestFirstYear === null || isPlainObject(value.cheapestFirstYear)) &&
+    'cheapestRenewal' in value &&
+    (value.cheapestRenewal === null || isPlainObject(value.cheapestRenewal)) &&
+    'vaneformSlug' in value &&
+    (value.vaneformSlug === null || typeof value.vaneformSlug === 'string') &&
+    'vaneformUrl' in value &&
+    (value.vaneformUrl === null || typeof value.vaneformUrl === 'string')
   );
 }
 
@@ -201,9 +219,20 @@ function isValidHandleResult(value: unknown): boolean {
   return (
     typeof value.platform === 'string' &&
     value.platform.length > 0 &&
+    typeof value.platformLabel === 'string' &&
+    value.platformLabel.length > 0 &&
     typeof value.handle === 'string' &&
+    value.handle.length > 0 &&
     typeof value.status === 'string' &&
-    value.status.length > 0
+    VALID_STATUSES.has(value.status) &&
+    typeof value.profileUrl === 'string' &&
+    value.profileUrl.length > 0 &&
+    typeof value.method === 'string' &&
+    value.method.length > 0 &&
+    typeof value.cached === 'boolean' &&
+    typeof value.checkedAt === 'string' &&
+    value.checkedAt.trim().length > 0 &&
+    isNonNegativeFinite(value.latencyMs)
   );
 }
 

@@ -341,6 +341,17 @@ describe('DotslugClient', () => {
       fetch: mockFetch(() => json({ query: 'a', slug: 'a', domains: [], handles: [], durationMs: 'bad' }, 200)).fetch,
     });
     await assert.rejects(badSingleClient.check('a'), APIError);
+
+    const badNestedClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() =>
+        json({
+          ...nameResponse('a'),
+          domains: [{ domain: 'a.com', tld: 'com', status: 'bogus', method: 'rdap', cached: false, checkedAt: '2026-01-01T00:00:00.000Z', latencyMs: 1, registrars: [], cheapestFirstYear: null, cheapestRenewal: null, vaneformSlug: null, vaneformUrl: null }],
+        }, 200),
+      ).fetch,
+    });
+    await assert.rejects(badNestedClient.check('a'), APIError);
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {

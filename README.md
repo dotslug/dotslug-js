@@ -86,7 +86,7 @@ for (const item of data.results) {
 console.log('Total units charged:', usage.unitsCharged);
 ```
 
-> **Deep Social note**: `deepSocial: true` must be paired with `handlePreset: 'all'` (or `'social'` / `'creator'`, or explicit `handles: ['instagram', 'linkedin', 'reddit', 'producthunt']`); passing `deepSocial: true` with default, `'core'`, or `'dev'` handles resolves 0 deep platforms (1 unit/name).
+> **Deep Social note**: Metering follows resolved targets. Deep Social platforms (`producthunt`, `instagram`, `reddit`, `linkedin`) run—and bill `3` units/name (`4` with Extended)—when resolved handles include them (either via `deepSocial: true` paired with `handlePreset: 'all' | 'social' | 'creator'`, or via explicit deep `handles` even without `deepSocial`). When zero deep targets resolve (e.g. `includeHandles: false`, `handles: []`, or default/`core`/`dev` handles), the call still meters as Core (`1` unit/name) or Extended (`2` units/name if `tldPreset: 'all'`, `> 10` TLDs, or `forceRefresh: true` are set).
 
 ## 3-State Verdicts
 
