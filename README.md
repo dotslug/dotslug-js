@@ -9,20 +9,28 @@ Official zero-dependency TypeScript/JavaScript SDK for the [Dotslug](https://dot
 
 ## Install
 
-### npm (Node.js / Bun / Cloudflare Workers)
+> Registry packages `dotslug-sdk` (npm) and `@dotslug/sdk` (JSR) are pending 2FA/scope publish. Build from the official GitHub repository in the meantime:
+
+### From GitHub source (Node.js / Bun / Deno)
 
 ```bash
-npm install dotslug-sdk
+git clone https://github.com/dotslug/dotslug-js.git
+cd dotslug-js
+npm install && npm run build
 ```
 
-### JSR (Deno / Node / Bun)
+Or import directly from a local checkout in Deno (`deno run --allow-net --allow-env`):
 
-```bash
-deno add jsr:@dotslug/sdk
+```ts
+import { DotslugClient } from './src/index.ts';
 ```
 
+### Once published to npm & JSR
+
 ```bash
-npx jsr add @dotslug/sdk
+# npm install dotslug-sdk
+# deno add jsr:@dotslug/sdk
+# npx jsr add @dotslug/sdk
 ```
 
 ## Quickstart
@@ -216,4 +224,4 @@ export const checkBrandNameTool = tool({
 - Pricing: https://dotslug.com/pricing
 - API keys: https://dotslug.com/account
 - MCP: https://dotslug.com/mcp (setup: https://dotslug.com/mcp-server)
-- CLI: `npx dotslug` ([github.com/dotslug/dotslug](https://github.com/dotslug/dotslug))
+- CLI: `npx github:dotslug/dotslug` ([github.com/dotslug/dotslug](https://github.com/dotslug/dotslug))
