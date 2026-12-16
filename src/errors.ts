@@ -13,6 +13,8 @@ export type DotslugErrorOptions = {
   retryAfter?: number;
   /** Quota and settlement headers (`X-Dotslug-*`) parsed from the HTTP response. */
   usage?: DotslugUsage;
+  /** Aggregated quota and settlement headers from earlier chunks that succeeded before `checkAll` failed. */
+  completedUsage?: DotslugUsage;
   /** Parsed JSON error body, or the raw text when the body is not JSON. */
   body?: unknown;
   cause?: unknown;
@@ -30,6 +32,7 @@ export class DotslugError extends Error {
   readonly recommendedPack?: RecommendedPack | null;
   readonly retryAfter?: number;
   readonly usage?: DotslugUsage;
+  readonly completedUsage?: DotslugUsage;
   readonly body?: unknown;
 
   constructor(message: string, options: DotslugErrorOptions = {}) {
@@ -45,6 +48,7 @@ export class DotslugError extends Error {
     this.recommendedPack = options.recommendedPack;
     this.retryAfter = options.retryAfter;
     this.usage = options.usage;
+    this.completedUsage = options.completedUsage;
     this.body = options.body;
   }
 }

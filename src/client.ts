@@ -277,8 +277,18 @@ export class DotslugClient {
     let durationMs = 0;
     let usage: DotslugUsage = { remaining: null, plan: null, unitsCharged: null, refundStatus: null, warning: null };
     let unitsCharged: number | null = null;
+    let completedChunks = 0;
     for (let start = 0; start < cleaned.length; start += size) {
-      const chunk = await this.checkBatch(cleaned.slice(start, start + size), checkOptions);
+      let chunk: DotslugResult<BatchCheckResponse>;
+      try {
+        chunk = await this.checkBatch(cleaned.slice(start, start + size), checkOptions);
+      } catch (err) {
+        if (completedChunks > 0 && err instanceof DotslugError) {
+          (err as { completedUsage?: DotslugUsage }).completedUsage = { ...usage, unitsCharged };
+        }
+        throw err;
+      }
+      completedChunks += 1;
       results.push(...chunk.data.results);
       durationMs += chunk.data.durationMs;
       if (chunk.usage.unitsCharged !== null) {

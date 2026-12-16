@@ -229,8 +229,45 @@ describe('DotslugClient', () => {
         refundStatus: 'debit_uncertain',
         warning: null,
       });
+      assert.equal(err.completedUsage, undefined);
       return true;
     });
+
+    let chunkIdx = 0;
+    const partialErrorClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(({ init }) => {
+        const batch = (JSON.parse(String(init.body)) as { names: string[] }).names;
+        chunkIdx += 1;
+        if (chunkIdx === 1) {
+          return json(
+            { results: batch.map(nameResponse), count: batch.length, durationMs: 5 },
+            200,
+            { 'X-Dotslug-Units-Charged': '50', 'X-Dotslug-Plan': 'prepaid', 'X-Dotslug-Refund-Status': 'refund_uncertain' },
+          );
+        }
+        return json(
+          { error: { code: 'quota_exceeded', message: 'Not enough units.' } },
+          402,
+          { 'X-Dotslug-Remaining': '0', 'X-Dotslug-Plan': 'prepaid', 'X-Dotslug-Refund-Status': 'open' },
+        );
+      }).fetch,
+    });
+    await assert.rejects(
+      partialErrorClient.checkAll(Array.from({ length: 75 }, (_, i) => `p${i}`)),
+      (err: unknown) => {
+        assert.ok(err instanceof InsufficientCreditsError);
+        assert.equal(err.usage?.refundStatus, 'open');
+        assert.deepEqual(err.completedUsage, {
+          remaining: null,
+          plan: 'prepaid',
+          unitsCharged: 50,
+          refundStatus: 'refund_uncertain',
+          warning: null,
+        });
+        return true;
+      },
+    );
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
