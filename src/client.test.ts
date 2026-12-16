@@ -378,6 +378,25 @@ describe('DotslugClient', () => {
       fetch: mockFetch(() => json({ ...nameResponse('a'), meta: { unitsCharged: true } }, 200)).fetch,
     });
     await assert.rejects(badMetaClient.check('a'), APIError);
+
+    for (const badUrl of [
+      'https://ex\tample.com/',
+      'https://example.com/a b',
+      'https://example.com/\n',
+      'https://example.com:0/',
+      'https://example.com:65536/',
+      'https://example.com:bad/',
+      'https://:443/',
+      'https://bad host/',
+    ]) {
+      const payload = nameResponse('a');
+      payload.handles[0]!.profileUrl = badUrl;
+      const badUrlClient = new DotslugClient({
+        apiKey: '',
+        fetch: mockFetch(() => json(payload, 200)).fetch,
+      });
+      await assert.rejects(badUrlClient.check('a'), APIError);
+    }
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
