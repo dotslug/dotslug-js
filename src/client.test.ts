@@ -366,6 +366,18 @@ describe('DotslugClient', () => {
       ).fetch,
     });
     await assert.rejects(badNestedClient.check('a'), APIError);
+
+    const badOffsetDtClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() => json({ ...nameResponse('a'), checkedAt: '2026-01-01T00:00:00+02:00' }, 200)).fetch,
+    });
+    await assert.rejects(badOffsetDtClient.check('a'), APIError);
+
+    const badMetaClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() => json({ ...nameResponse('a'), meta: { unitsCharged: true } }, 200)).fetch,
+    });
+    await assert.rejects(badMetaClient.check('a'), APIError);
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
