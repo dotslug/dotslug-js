@@ -392,6 +392,9 @@ describe('DotslugClient', () => {
       'https:example.com/path',
       'https://999.999.999.999/',
       'https://bücher.example/',
+      'https://[fe80::1%eth0]/',
+      'https://foo.123/',
+      `https://${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}/`,
     ]) {
       const payload = nameResponse('a');
       payload.handles[0]!.profileUrl = badUrl;
