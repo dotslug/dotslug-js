@@ -68,7 +68,7 @@ console.log(availableDomains(data).map((d) => d.domain));
 
 ## Batch Checks & Auto-Chunking
 
-Use `checkBatch` for a single request (anonymous `<= 3`, free key `<= 5`, prepaid `<= 50`, or `<= 10` with `deepSocial: true`), or `checkAll` to automatically split longer lists into sequential batches:
+Use `checkBatch` for a single request (anonymous `<= 3`, free key `<= 5`, prepaid `<= 50`, or `<= 10` when resolved handles include Deep Social platforms `producthunt`, `instagram`, `reddit`, `linkedin`), or `checkAll` to automatically split longer lists into sequential batches:
 
 ```ts
 const { data, usage } = await dotslug.checkAll(
@@ -76,7 +76,7 @@ const { data, usage } = await dotslug.checkAll(
   {
     tldPreset: 'tech',
     handlePreset: 'dev',
-    chunkSize: 2, // optional; defaults to 50 (10 when deepSocial is true)
+    chunkSize: 2, // optional; defaults to 50 (10 when resolved targets include Deep Social)
   },
 );
 
@@ -86,7 +86,7 @@ for (const item of data.results) {
 console.log('Total units charged:', usage.unitsCharged);
 ```
 
-> **Deep Social note**: Metering follows resolved targets. Deep Social platforms (`producthunt`, `instagram`, `reddit`, `linkedin`) run—and bill `3` units/name (`4` with Extended)—when resolved handles include them (either via `deepSocial: true` paired with `handlePreset: 'all' | 'social' | 'creator'`, or via explicit deep `handles` even without `deepSocial`). When zero deep targets resolve (e.g. `includeHandles: false`, `handles: []`, or default/`core`/`dev` handles), the call still meters as Core (`1` unit/name) or Extended (`2` units/name if `tldPreset: 'all'`, `> 10` TLDs, or `forceRefresh: true` are set).
+> **Deep Social & Extended note**: Metering and the 10-name batch cap follow resolved targets. Core (`<= 10` TLDs, `<= 8` non-deep handles, cached, zero deep targets) bills `1` unit/name; Extended (`> 10` TLDs, `> 8` non-deep handles, or `forceRefresh: true`) bills `2` units/name; Deep Social (`producthunt`, `instagram`, `reddit`, `linkedin`) bills `3` units/name (`4` with Extended) and applies a `10`-name batch limit whenever resolved handles include any deep platform (via `deepSocial: true` paired with `handlePreset: 'all' | 'social' | 'creator'`, or via explicit deep `handles` even without `deepSocial`). When zero deep targets resolve (e.g. `includeHandles: false`, `handles: []`, or default/`core`/`dev` handles), the request uses the 50-name cap and meters as Core (`1u`) or Extended (`2u` if `> 10` TLDs, `> 8` non-deep handles, or `forceRefresh: true`).
 
 ## 3-State Verdicts
 

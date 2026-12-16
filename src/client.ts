@@ -177,6 +177,16 @@ async function decodeResponse(response: Response): Promise<JsonRecord> {
 }
 
 const VALID_STATUSES = new Set(['available', 'taken', 'uncertain']);
+const VALID_DOMAIN_METHODS = new Set(['rdap', 'whois', 'dns', 'upstream', 'cache']);
+const VALID_HANDLE_METHODS = new Set(['http', 'registry', 'api', 'xfeed', `h${'op'}`, 'proxy', 'cache', 'skipped']);
+const SUMMARY_FIELDS = [
+  'availableDomains',
+  'takenDomains',
+  'uncertainDomains',
+  'availableHandles',
+  'takenHandles',
+  'uncertainHandles',
+] as const;
 
 function isPlainObject(value: unknown): value is JsonRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -184,6 +194,50 @@ function isPlainObject(value: unknown): value is JsonRecord {
 
 function isNonNegativeFinite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isNonNegativeInt(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isHttpUrl(value: unknown): boolean {
+  if (typeof value !== 'string' || !value) return false;
+  try {
+    const u = new URL(value);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.host);
+  } catch {
+    return false;
+  }
+}
+
+function isIsoDatetime(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    !Number.isNaN(Date.parse(value))
+  );
+}
+
+function isValidQuote(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  return (
+    typeof value.registrar === 'string' &&
+    value.registrar.length > 0 &&
+    typeof value.registrarName === 'string' &&
+    value.registrarName.length > 0 &&
+    typeof value.tld === 'string' &&
+    value.tld.length > 0 &&
+    isNonNegativeFinite(value.firstYearUsd) &&
+    isNonNegativeFinite(value.renewalUsd) &&
+    value.currency === 'USD' &&
+    typeof value.atCost === 'boolean' &&
+    isHttpUrl(value.buyUrl) &&
+    (value.note === undefined || typeof value.note === 'string')
+  );
+}
+
+function isValidSummary(value: unknown): boolean {
+  return isPlainObject(value) && SUMMARY_FIELDS.every((key) => isNonNegativeInt(value[key]));
 }
 
 function isValidDomainResult(value: unknown): boolean {
@@ -196,21 +250,21 @@ function isValidDomainResult(value: unknown): boolean {
     typeof value.status === 'string' &&
     VALID_STATUSES.has(value.status) &&
     typeof value.method === 'string' &&
-    value.method.length > 0 &&
+    VALID_DOMAIN_METHODS.has(value.method) &&
     typeof value.cached === 'boolean' &&
-    typeof value.checkedAt === 'string' &&
-    value.checkedAt.trim().length > 0 &&
+    isIsoDatetime(value.checkedAt) &&
     isNonNegativeFinite(value.latencyMs) &&
     Array.isArray(value.registrars) &&
-    value.registrars.every(isPlainObject) &&
+    value.registrars.every(isValidQuote) &&
     'cheapestFirstYear' in value &&
-    (value.cheapestFirstYear === null || isPlainObject(value.cheapestFirstYear)) &&
+    (value.cheapestFirstYear === null || isValidQuote(value.cheapestFirstYear)) &&
     'cheapestRenewal' in value &&
-    (value.cheapestRenewal === null || isPlainObject(value.cheapestRenewal)) &&
+    (value.cheapestRenewal === null || isValidQuote(value.cheapestRenewal)) &&
     'vaneformSlug' in value &&
     (value.vaneformSlug === null || typeof value.vaneformSlug === 'string') &&
     'vaneformUrl' in value &&
-    (value.vaneformUrl === null || typeof value.vaneformUrl === 'string')
+    (value.vaneformUrl === null || isHttpUrl(value.vaneformUrl)) &&
+    (value.reason === undefined || typeof value.reason === 'string')
   );
 }
 
@@ -225,14 +279,15 @@ function isValidHandleResult(value: unknown): boolean {
     value.handle.length > 0 &&
     typeof value.status === 'string' &&
     VALID_STATUSES.has(value.status) &&
-    typeof value.profileUrl === 'string' &&
-    value.profileUrl.length > 0 &&
+    isHttpUrl(value.profileUrl) &&
     typeof value.method === 'string' &&
-    value.method.length > 0 &&
+    VALID_HANDLE_METHODS.has(value.method) &&
     typeof value.cached === 'boolean' &&
-    typeof value.checkedAt === 'string' &&
-    value.checkedAt.trim().length > 0 &&
-    isNonNegativeFinite(value.latencyMs)
+    isIsoDatetime(value.checkedAt) &&
+    isNonNegativeFinite(value.latencyMs) &&
+    (value.category === undefined || typeof value.category === 'string') &&
+    (value.tier === undefined || typeof value.tier === 'string') &&
+    (value.reason === undefined || typeof value.reason === 'string')
   );
 }
 
@@ -244,14 +299,16 @@ function isNameCheckObject(value: unknown, expectedName?: string): value is Name
     (expectedName === undefined || value.query === expectedName) &&
     typeof value.slug === 'string' &&
     value.slug.trim().length > 0 &&
-    isPlainObject(value.summary) &&
-    typeof value.checkedAt === 'string' &&
-    value.checkedAt.trim().length > 0 &&
+    'requestedTld' in value &&
+    (value.requestedTld === null || (typeof value.requestedTld === 'string' && value.requestedTld.length > 0)) &&
+    isValidSummary(value.summary) &&
+    isIsoDatetime(value.checkedAt) &&
     isNonNegativeFinite(value.durationMs) &&
     Array.isArray(value.domains) &&
     value.domains.every(isValidDomainResult) &&
     Array.isArray(value.handles) &&
-    value.handles.every(isValidHandleResult)
+    value.handles.every(isValidHandleResult) &&
+    (value.meta === undefined || isPlainObject(value.meta))
   );
 }
 
@@ -393,13 +450,7 @@ export class DotslugClient {
   ): Promise<DotslugResult<BatchCheckResponse>> {
     const { chunkSize, ...checkOptions } = options;
     const cleaned = requireNames(names);
-    const hasDeepTargets =
-      Boolean(checkOptions.deepSocial) ||
-      Boolean(
-        checkOptions.handles?.some((h) =>
-          (DEEP_SOCIAL_PLATFORMS as readonly string[]).includes(h),
-        ),
-      );
+    const hasDeepTargets = hasDeepSocialTargets(checkOptions);
     const limit = hasDeepTargets ? MAX_DEEP_SOCIAL_BATCH_SIZE : MAX_BATCH_SIZE;
     const size = chunkSize ?? limit;
     if (!Number.isInteger(size) || size < 1 || size > limit) {
@@ -445,4 +496,18 @@ export class DotslugClient {
       usage: { ...usage, unitsCharged },
     };
   }
+}
+
+function hasDeepSocialTargets(opts: CheckOptions): boolean {
+  if (opts.includeHandles === false) return false;
+  if (opts.handles !== undefined) {
+    return opts.handles.some((h) => (DEEP_SOCIAL_PLATFORMS as readonly string[]).includes(h));
+  }
+  if (opts.handlePreset !== undefined) {
+    return (
+      Boolean(opts.deepSocial) &&
+      (opts.handlePreset === 'creator' || opts.handlePreset === 'social' || opts.handlePreset === 'all')
+    );
+  }
+  return false;
 }

@@ -166,7 +166,7 @@ describe('DotslugClient', () => {
     });
     const client = new DotslugClient({ apiKey: '', fetch });
     const names = Array.from({ length: 23 }, (_, i) => `n${i}`);
-    const { data, usage } = await client.checkAll(names, { deepSocial: true });
+    const { data, usage } = await client.checkAll(names, { handlePreset: 'all', deepSocial: true });
     assert.equal(calls.length, 3);
     assert.deepEqual(
       calls.map((c) => (JSON.parse(String(c.init.body)) as { names: string[] }).names.length),
@@ -177,6 +177,20 @@ describe('DotslugClient', () => {
     assert.deepEqual(data.results.map((r) => r.query), names);
     assert.equal(data.durationMs, 30);
     assert.deepEqual(usage, { remaining: 90, plan: 'prepaid', unitsCharged: 23, refundStatus: null, warning: null });
+
+    calls.length = 0;
+    await client.checkAll(names, { deepSocial: true });
+    assert.deepEqual(
+      calls.map((c) => (JSON.parse(String(c.init.body)) as { names: string[] }).names.length),
+      [23],
+    );
+
+    calls.length = 0;
+    await client.checkAll(names, { handlePreset: 'all', deepSocial: true, includeHandles: false });
+    assert.deepEqual(
+      calls.map((c) => (JSON.parse(String(c.init.body)) as { names: string[] }).names.length),
+      [23],
+    );
 
     calls.length = 0;
     await client.checkAll(names.slice(0, 12), { handles: ['instagram'] });
