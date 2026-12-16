@@ -110,10 +110,18 @@ function requireNames(names: readonly string[]): string[] {
 }
 
 async function decodeResponse(response: Response): Promise<JsonRecord> {
+  const usage = parseUsage(response.headers);
   let rawText = '';
-  let parsed: unknown;
   try {
     rawText = await response.text();
+  } catch (cause) {
+    throw new DotslugError(
+      `Failed to read Dotslug API response body (HTTP ${response.status}): ${cause instanceof Error ? cause.message : String(cause)}`,
+      { statusCode: response.status, usage, cause },
+    );
+  }
+  let parsed: unknown;
+  try {
     parsed = rawText ? JSON.parse(rawText) : undefined;
   } catch {
     parsed = undefined;
@@ -149,7 +157,7 @@ async function decodeResponse(response: Response): Promise<JsonRecord> {
             ? null
             : undefined,
       retryAfter: retryAfter ?? undefined,
-      usage: parseUsage(response.headers),
+      usage,
       body: body ?? (trimmed || undefined),
     };
     if (response.status === 401) throw new AuthenticationError(message, opts);
@@ -161,11 +169,45 @@ async function decodeResponse(response: Response): Promise<JsonRecord> {
   if (!body) {
     throw new APIError(`Dotslug API returned invalid or non-object JSON (HTTP ${response.status}).`, {
       statusCode: response.status,
-      usage: parseUsage(response.headers),
+      usage,
       body: rawText.trim().slice(0, 200) || undefined,
     });
   }
   return body;
+}
+
+function isNameCheckObject(value: unknown): value is NameCheckResponse {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as JsonRecord;
+  return typeof record.slug === 'string' && Array.isArray(record.domains) && Array.isArray(record.handles);
+}
+
+function validateSingleResponse(data: unknown, usage: DotslugUsage): NameCheckResponse {
+  if (!isNameCheckObject(data)) {
+    throw new APIError('Unexpected name-check response shape from Dotslug API.', {
+      statusCode: 200,
+      usage,
+      body: data,
+    });
+  }
+  return data;
+}
+
+function validateBatchResponse(
+  data: unknown,
+  expectedCount: number,
+  usage: DotslugUsage,
+): BatchCheckResponse {
+  const record = data && typeof data === 'object' && !Array.isArray(data) ? (data as JsonRecord) : undefined;
+  const results = record?.results;
+  const validCount = record?.count === undefined || record.count === (Array.isArray(results) ? results.length : -1);
+  if (!Array.isArray(results) || results.length !== expectedCount || !validCount || !results.every(isNameCheckObject)) {
+    throw new APIError(
+      `Unexpected batch response from Dotslug API: expected ${expectedCount} result(s).`,
+      { statusCode: 200, usage, body: data },
+    );
+  }
+  return data as BatchCheckResponse;
 }
 
 /**
@@ -236,7 +278,8 @@ export class DotslugClient {
 
   /** Check one name across domains and handles (`POST /api/v1/check` with `name`). */
   async check(name: string, options: CheckOptions = {}): Promise<DotslugResult<NameCheckResponse>> {
-    return this.post<NameCheckResponse>({ ...options, name: requireName(name, 'name') });
+    const result = await this.post<NameCheckResponse>({ ...options, name: requireName(name, 'name') });
+    return { data: validateSingleResponse(result.data, result.usage), usage: result.usage };
   }
 
   /**
@@ -247,7 +290,12 @@ export class DotslugClient {
     names: readonly string[],
     options: CheckOptions = {},
   ): Promise<DotslugResult<BatchCheckResponse>> {
-    return this.post<BatchCheckResponse>({ ...options, names: requireNames(names) });
+    const cleaned = requireNames(names);
+    const result = await this.post<BatchCheckResponse>({ ...options, names: cleaned });
+    return {
+      data: validateBatchResponse(result.data, cleaned.length, result.usage),
+      usage: result.usage,
+    };
   }
 
   /**
@@ -283,10 +331,17 @@ export class DotslugClient {
       try {
         chunk = await this.checkBatch(cleaned.slice(start, start + size), checkOptions);
       } catch (err) {
-        if (completedChunks > 0 && err instanceof DotslugError) {
-          (err as { completedUsage?: DotslugUsage }).completedUsage = { ...usage, unitsCharged };
+        const completedUsage = completedChunks > 0 ? { ...usage, unitsCharged } : undefined;
+        if (err instanceof DotslugError) {
+          if (completedUsage) {
+            (err as { completedUsage?: DotslugUsage }).completedUsage = completedUsage;
+          }
+          throw err;
         }
-        throw err;
+        throw new DotslugError(
+          `Dotslug checkAll failed: ${err instanceof Error ? err.message : String(err)}`,
+          { cause: err, completedUsage },
+        );
       }
       completedChunks += 1;
       results.push(...chunk.data.results);

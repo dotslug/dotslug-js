@@ -268,6 +268,65 @@ describe('DotslugClient', () => {
         return true;
       },
     );
+
+    let truncIdx = 0;
+    const truncatedClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(({ init }) => {
+        const batch = (JSON.parse(String(init.body)) as { names: string[] }).names;
+        truncIdx += 1;
+        if (truncIdx === 1) {
+          return json(
+            { results: batch.map(nameResponse), count: batch.length, durationMs: 5 },
+            200,
+            { 'X-Dotslug-Units-Charged': '50', 'X-Dotslug-Refund-Status': 'debit_uncertain' },
+          );
+        }
+        return json({ results: [nameResponse(batch[0]!)], count: 1, durationMs: 5 }, 200);
+      }).fetch,
+    });
+    await assert.rejects(
+      truncatedClient.checkAll(Array.from({ length: 75 }, (_, i) => `t${i}`)),
+      (err: unknown) => {
+        assert.ok(err instanceof APIError);
+        assert.equal(err.completedUsage?.unitsCharged, 50);
+        assert.equal(err.completedUsage?.refundStatus, 'debit_uncertain');
+        return true;
+      },
+    );
+
+    let bodyReadIdx = 0;
+    const bodyReadFailClient = new DotslugClient({
+      apiKey: '',
+      fetch: async () => {
+        bodyReadIdx += 1;
+        if (bodyReadIdx === 1) {
+          const batch = Array.from({ length: 50 }, (_, i) => `b${i}`);
+          return json(
+            { results: batch.map(nameResponse), count: 50, durationMs: 5 },
+            200,
+            { 'X-Dotslug-Units-Charged': '50' },
+          );
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'X-Dotslug-Refund-Status': 'open' }),
+          text: async () => {
+            throw new TypeError('stream interrupted');
+          },
+        } as unknown as Response;
+      },
+    });
+    await assert.rejects(
+      bodyReadFailClient.checkAll(Array.from({ length: 75 }, (_, i) => `b${i}`)),
+      (err: unknown) => {
+        assert.ok(err instanceof DotslugError);
+        assert.equal(err.usage?.refundStatus, 'open');
+        assert.equal(err.completedUsage?.unitsCharged, 50);
+        return true;
+      },
+    );
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
