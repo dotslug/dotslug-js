@@ -176,14 +176,62 @@ async function decodeResponse(response: Response): Promise<JsonRecord> {
   return body;
 }
 
-function isNameCheckObject(value: unknown): value is NameCheckResponse {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const record = value as JsonRecord;
-  return typeof record.slug === 'string' && Array.isArray(record.domains) && Array.isArray(record.handles);
+function isPlainObject(value: unknown): value is JsonRecord {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-function validateSingleResponse(data: unknown, usage: DotslugUsage): NameCheckResponse {
-  if (!isNameCheckObject(data)) {
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isValidDomainResult(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  return (
+    typeof value.domain === 'string' &&
+    value.domain.length > 0 &&
+    typeof value.tld === 'string' &&
+    value.tld.length > 0 &&
+    typeof value.status === 'string' &&
+    value.status.length > 0
+  );
+}
+
+function isValidHandleResult(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  return (
+    typeof value.platform === 'string' &&
+    value.platform.length > 0 &&
+    typeof value.handle === 'string' &&
+    typeof value.status === 'string' &&
+    value.status.length > 0
+  );
+}
+
+function isNameCheckObject(value: unknown, expectedName?: string): value is NameCheckResponse {
+  if (!isPlainObject(value)) return false;
+  return (
+    typeof value.query === 'string' &&
+    value.query.trim().length > 0 &&
+    (expectedName === undefined || value.query === expectedName) &&
+    typeof value.slug === 'string' &&
+    value.slug.trim().length > 0 &&
+    isPlainObject(value.summary) &&
+    typeof value.checkedAt === 'string' &&
+    value.checkedAt.trim().length > 0 &&
+    isNonNegativeFinite(value.durationMs) &&
+    Array.isArray(value.domains) &&
+    value.domains.every(isValidDomainResult) &&
+    Array.isArray(value.handles) &&
+    value.handles.every(isValidHandleResult)
+  );
+}
+
+function validateSingleResponse(
+  data: unknown,
+  expectedName: string,
+  usage: DotslugUsage,
+): NameCheckResponse {
+  if (!isNameCheckObject(data, expectedName)) {
     throw new APIError('Unexpected name-check response shape from Dotslug API.', {
       statusCode: 200,
       usage,
@@ -195,15 +243,22 @@ function validateSingleResponse(data: unknown, usage: DotslugUsage): NameCheckRe
 
 function validateBatchResponse(
   data: unknown,
-  expectedCount: number,
+  expectedNames: readonly string[],
   usage: DotslugUsage,
 ): BatchCheckResponse {
-  const record = data && typeof data === 'object' && !Array.isArray(data) ? (data as JsonRecord) : undefined;
+  const record = isPlainObject(data) ? data : undefined;
   const results = record?.results;
-  const validCount = record?.count === undefined || record.count === (Array.isArray(results) ? results.length : -1);
-  if (!Array.isArray(results) || results.length !== expectedCount || !validCount || !results.every(isNameCheckObject)) {
+  const ok =
+    Boolean(record) &&
+    typeof record?.count === 'number' &&
+    record.count === expectedNames.length &&
+    isNonNegativeFinite(record?.durationMs) &&
+    Array.isArray(results) &&
+    results.length === expectedNames.length &&
+    results.every((item, idx) => isNameCheckObject(item, expectedNames[idx]));
+  if (!ok) {
     throw new APIError(
-      `Unexpected batch response from Dotslug API: expected ${expectedCount} result(s).`,
+      `Unexpected batch response from Dotslug API: expected ${expectedNames.length} ordered result(s).`,
       { statusCode: 200, usage, body: data },
     );
   }
@@ -278,8 +333,9 @@ export class DotslugClient {
 
   /** Check one name across domains and handles (`POST /api/v1/check` with `name`). */
   async check(name: string, options: CheckOptions = {}): Promise<DotslugResult<NameCheckResponse>> {
-    const result = await this.post<NameCheckResponse>({ ...options, name: requireName(name, 'name') });
-    return { data: validateSingleResponse(result.data, result.usage), usage: result.usage };
+    const cleanedName = requireName(name, 'name');
+    const result = await this.post<NameCheckResponse>({ ...options, name: cleanedName });
+    return { data: validateSingleResponse(result.data, cleanedName, result.usage), usage: result.usage };
   }
 
   /**
@@ -293,7 +349,7 @@ export class DotslugClient {
     const cleaned = requireNames(names);
     const result = await this.post<BatchCheckResponse>({ ...options, names: cleaned });
     return {
-      data: validateBatchResponse(result.data, cleaned.length, result.usage),
+      data: validateBatchResponse(result.data, cleaned, result.usage),
       usage: result.usage,
     };
   }

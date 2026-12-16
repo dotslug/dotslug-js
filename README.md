@@ -86,6 +86,8 @@ for (const item of data.results) {
 console.log('Total units charged:', usage.unitsCharged);
 ```
 
+> **Deep Social note**: `deepSocial: true` must be paired with `handlePreset: 'all'` (or `'social'` / `'creator'`, or explicit `handles: ['instagram', 'linkedin', 'reddit', 'producthunt']`); passing `deepSocial: true` with default, `'core'`, or `'dev'` handles resolves 0 deep platforms (1 unit/name).
+
 ## 3-State Verdicts
 
 Every domain and handle returns `status: 'available' | 'taken' | 'uncertain'`. Treat `uncertain` as unknown (never coerce it to `available`) and re-check or inspect `reason`:

@@ -327,6 +327,20 @@ describe('DotslugClient', () => {
         return true;
       },
     );
+
+    const dupClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() =>
+        json({ results: [nameResponse('a'), nameResponse('a')], count: 2, durationMs: 5 }, 200),
+      ).fetch,
+    });
+    await assert.rejects(dupClient.checkBatch(['a', 'b']), APIError);
+
+    const badSingleClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() => json({ query: 'a', slug: 'a', domains: [], handles: [], durationMs: 'bad' }, 200)).fetch,
+    });
+    await assert.rejects(badSingleClient.check('a'), APIError);
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
