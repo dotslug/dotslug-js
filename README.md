@@ -37,10 +37,10 @@ import { DotslugClient } from './src/index.ts';
 
 Anonymous requests work out of the box (15 Core units / 24h per IP, batch `<= 3`). Pass `apiKey` or set `DOTSLUG_API_KEY` for higher quotas and larger batches.
 
-### Node.js / Bun / Workers
+### Node.js / Bun / Workers (local clone; `'dotslug-sdk'` once published)
 
 ```ts
-import { DotslugClient, availableDomains, availableHandles } from 'dotslug-sdk';
+import { DotslugClient, availableDomains, availableHandles } from './dist/index.js';
 
 const dotslug = new DotslugClient({
   apiKey: process.env.DOTSLUG_API_KEY, // optional
@@ -56,10 +56,10 @@ console.log('Available handles:', availableHandles(data).map((h) => h.platform))
 console.log('Remaining units:', usage.remaining, 'Plan:', usage.plan);
 ```
 
-### Deno (via JSR)
+### Deno (local clone; `'@dotslug/sdk'` once published to JSR)
 
 ```ts
-import { DotslugClient, availableDomains } from '@dotslug/sdk';
+import { DotslugClient, availableDomains } from './src/index.ts';
 
 const dotslug = new DotslugClient(); // reads DOTSLUG_API_KEY from Deno.env if allowed
 const { data } = await dotslug.check('launchgrid', { tlds: ['com', 'ai'], handles: [] });
@@ -91,7 +91,7 @@ console.log('Total units charged:', usage.unitsCharged);
 Every domain and handle returns `status: 'available' | 'taken' | 'uncertain'`. Treat `uncertain` as unknown (never coerce it to `available`) and re-check or inspect `reason`:
 
 ```ts
-import { availableDomains, uncertainDomains } from 'dotslug-sdk';
+import { availableDomains, uncertainDomains } from './dist/index.js';
 
 const { data } = await dotslug.check('launchgrid', { tlds: ['com', 'ai', 'io'] });
 
@@ -108,7 +108,7 @@ for (const d of needsRetry) {
 Compare 3-year total cost (`firstYearUsd + 2 * renewalUsd`, rounded to cents) across all 7 supported registrars (`cloudflare`, `porkbun`, `spaceship`, `dynadot`, `namecheap`, `namecom`, `godaddy`), sorted by 3-year total, then renewal, then first year, preferring at-cost registrars on ties:
 
 ```ts
-import { availableDomains, bestThreeYearQuote, threeYearTotalUsd } from 'dotslug-sdk';
+import { availableDomains, bestThreeYearQuote, threeYearTotalUsd } from './dist/index.js';
 
 const { data } = await dotslug.check('launchgrid', { tlds: ['com', 'ai'], handles: [] });
 
@@ -134,7 +134,7 @@ import {
   DotslugError,
   InsufficientCreditsError,
   RateLimitError,
-} from 'dotslug-sdk';
+} from './dist/index.js';
 
 const dotslug = new DotslugClient();
 
@@ -175,7 +175,7 @@ import {
   availableHandles,
   bestThreeYearQuote,
   threeYearTotalUsd,
-} from 'dotslug-sdk';
+} from './dist/index.js';
 
 const dotslug = new DotslugClient({ apiKey: process.env.DOTSLUG_API_KEY });
 
