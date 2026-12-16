@@ -1,0 +1,266 @@
+import {
+  APIError,
+  AuthenticationError,
+  DotslugError,
+  type DotslugErrorOptions,
+  InsufficientCreditsError,
+  RateLimitError,
+} from './errors.ts';
+import type {
+  BatchCheckResponse,
+  CheckAllOptions,
+  CheckOptions,
+  DotslugClientOptions,
+  DotslugPlan,
+  DotslugResult,
+  DotslugUsage,
+  NameCheckResponse,
+  RecommendedPack,
+} from './types.ts';
+
+export const DEFAULT_BASE_URL = 'https://dotslug.com';
+export const DEFAULT_TIMEOUT_MS = 30_000;
+export const SDK_VERSION = '0.1.0';
+/** Maximum names per batch request accepted by the API. */
+export const MAX_BATCH_SIZE = 50;
+/** Maximum names per batch request when `deepSocial` is enabled. */
+export const MAX_DEEP_SOCIAL_BATCH_SIZE = 10;
+
+const SDK_USER_AGENT = `dotslug-js/${SDK_VERSION}`;
+const CHECK_PATH = '/api/v1/check';
+const PLANS: readonly string[] = ['anonymous', 'free', 'prepaid'];
+const PACKS: readonly string[] = ['starter_pack', 'builder_pack', 'scale_pack'];
+
+type JsonRecord = Record<string, unknown>;
+
+/** Reads `DOTSLUG_API_KEY` from Node/Bun `process.env` or Deno `Deno.env` without throwing. */
+function readEnvApiKey(): string | undefined {
+  try {
+    const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+    const fromProcess = proc?.env?.DOTSLUG_API_KEY;
+    if (fromProcess) return fromProcess;
+  } catch {
+    // Environment access can be denied (for example Deno without --allow-env).
+  }
+  try {
+    const deno = (globalThis as { Deno?: { env?: { get(key: string): string | undefined } } }).Deno;
+    return deno?.env?.get('DOTSLUG_API_KEY');
+  } catch {
+    return undefined;
+  }
+}
+
+function parseIntHeader(headers: Headers, name: string): number | null {
+  const raw = headers.get(name);
+  if (raw === null || raw.trim() === '') return null;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function parseUsage(headers: Headers): DotslugUsage {
+  const plan = headers.get('x-dotslug-plan')?.trim() ?? '';
+  const warning = headers.get('x-dotslug-warning')?.trim() ?? '';
+  return {
+    remaining: parseIntHeader(headers, 'x-dotslug-remaining'),
+    plan: PLANS.includes(plan) ? (plan as DotslugPlan) : null,
+    unitsCharged: parseIntHeader(headers, 'x-dotslug-units-charged'),
+    warning: warning || null,
+  };
+}
+
+function str(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+function int(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function requireName(value: string, field: string): string {
+  if (typeof value !== 'string') throw new TypeError(`${field} must be a string.`);
+  const cleaned = value.trim();
+  if (!cleaned) throw new RangeError(`${field} must not be empty.`);
+  return cleaned;
+}
+
+function requireNames(names: readonly string[]): string[] {
+  if (!Array.isArray(names) || names.length === 0) {
+    throw new RangeError('names must be a non-empty array of strings.');
+  }
+  return names.map((name, idx) => requireName(name, `names[${idx}]`));
+}
+
+async function decodeResponse(response: Response): Promise<JsonRecord> {
+  let rawText = '';
+  let parsed: unknown;
+  try {
+    rawText = await response.text();
+    parsed = rawText ? JSON.parse(rawText) : undefined;
+  } catch {
+    parsed = undefined;
+  }
+  const body =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as JsonRecord) : undefined;
+
+  if (!response.ok) {
+    const err =
+      body?.error && typeof body.error === 'object' && !Array.isArray(body.error)
+        ? (body.error as JsonRecord)
+        : undefined;
+    const trimmed = rawText.trim();
+    const message =
+      str(err?.message) ??
+      (trimmed
+        ? `Dotslug API returned HTTP ${response.status}: ${trimmed.slice(0, 200)}`
+        : `Dotslug API returned HTTP ${response.status}.`);
+    const pack = err?.recommendedPack;
+    const retryAfter = parseIntHeader(response.headers, 'retry-after');
+    const opts: DotslugErrorOptions = {
+      statusCode: response.status,
+      code: str(err?.code),
+      agentHint: str(err?.agentHint),
+      upgradeUrl: str(err?.upgradeUrl),
+      accountUrl: str(err?.accountUrl),
+      remaining: int(err?.remaining),
+      requestedUnits: int(err?.requestedUnits),
+      recommendedPack:
+        typeof pack === 'string' && PACKS.includes(pack)
+          ? (pack as RecommendedPack)
+          : pack === null
+            ? null
+            : undefined,
+      retryAfter: retryAfter ?? undefined,
+      body: body ?? (trimmed || undefined),
+    };
+    if (response.status === 401) throw new AuthenticationError(message, opts);
+    if (response.status === 402) throw new InsufficientCreditsError(message, opts);
+    if (response.status === 429) throw new RateLimitError(message, opts);
+    throw new APIError(message, opts);
+  }
+
+  if (!body) {
+    throw new APIError(`Dotslug API returned invalid or non-object JSON (HTTP ${response.status}).`, {
+      statusCode: response.status,
+      body: rawText.trim().slice(0, 200) || undefined,
+    });
+  }
+  return body;
+}
+
+/**
+ * Client for the Dotslug domain & username availability API.
+ *
+ * Works anonymously (15 units / 24h per IP, batch <= 3). Pass `apiKey` or set
+ * `DOTSLUG_API_KEY` for a free or prepaid key.
+ */
+export class DotslugClient {
+  readonly baseUrl: string;
+  readonly timeoutMs: number;
+  private readonly defaultHeaders: Record<string, string>;
+  private readonly fetchImpl: typeof globalThis.fetch;
+
+  constructor(options: DotslugClientOptions = {}) {
+    const apiKey = (options.apiKey ?? readEnvApiKey() ?? '').trim();
+    const base = (options.baseUrl ?? DEFAULT_BASE_URL).trim().replace(/\/+$/u, '');
+    if (!base) throw new RangeError('baseUrl must not be empty.');
+    const fetchFn = options.fetch ?? globalThis.fetch;
+    if (typeof fetchFn !== 'function') {
+      throw new TypeError('No global fetch implementation available; pass options.fetch.');
+    }
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+      throw new RangeError('timeoutMs must be a non-negative number.');
+    }
+
+    this.baseUrl = base;
+    this.timeoutMs = timeoutMs;
+    this.fetchImpl = fetchFn;
+    this.defaultHeaders = {
+      Accept: 'application/json',
+      'User-Agent': SDK_USER_AGENT,
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      ...options.headers,
+    };
+  }
+
+  private async post<T>(body: JsonRecord): Promise<DotslugResult<T>> {
+    const controller = new AbortController();
+    const timer =
+      this.timeoutMs > 0 ? setTimeout(() => controller.abort(), this.timeoutMs) : undefined;
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${CHECK_PATH}`, {
+        method: 'POST',
+        headers: { ...this.defaultHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (cause) {
+      if (timer !== undefined) clearTimeout(timer);
+      if (controller.signal.aborted) {
+        throw new DotslugError(`Dotslug request timed out after ${this.timeoutMs}ms.`, { cause });
+      }
+      throw new DotslugError(
+        `Dotslug request failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { cause },
+      );
+    }
+    try {
+      const data = (await decodeResponse(response)) as T;
+      return { data, usage: parseUsage(response.headers) };
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  /** Check one name across domains and handles (`POST /api/v1/check` with `name`). */
+  async check(name: string, options: CheckOptions = {}): Promise<DotslugResult<NameCheckResponse>> {
+    return this.post<NameCheckResponse>({ ...options, name: requireName(name, 'name') });
+  }
+
+  /**
+   * Check up to 50 names in one request (`POST /api/v1/check` with `names`).
+   * Limits: anonymous <= 3, free key <= 5, prepaid <= 50 (<= 10 with `deepSocial`).
+   */
+  async checkBatch(
+    names: readonly string[],
+    options: CheckOptions = {},
+  ): Promise<DotslugResult<BatchCheckResponse>> {
+    return this.post<BatchCheckResponse>({ ...options, names: requireNames(names) });
+  }
+
+  /**
+   * Check any number of names by splitting them into sequential batch requests.
+   * Results keep input order; `usage.unitsCharged` is summed and the rest comes from the last chunk.
+   */
+  async checkAll(
+    names: readonly string[],
+    options: CheckAllOptions = {},
+  ): Promise<DotslugResult<BatchCheckResponse>> {
+    const { chunkSize, ...checkOptions } = options;
+    const cleaned = requireNames(names);
+    const limit = checkOptions.deepSocial ? MAX_DEEP_SOCIAL_BATCH_SIZE : MAX_BATCH_SIZE;
+    const size = chunkSize ?? limit;
+    if (!Number.isInteger(size) || size < 1 || size > limit) {
+      throw new RangeError(`chunkSize must be an integer between 1 and ${limit}.`);
+    }
+
+    const results: NameCheckResponse[] = [];
+    let durationMs = 0;
+    let usage: DotslugUsage = { remaining: null, plan: null, unitsCharged: null, warning: null };
+    let unitsCharged: number | null = null;
+    for (let start = 0; start < cleaned.length; start += size) {
+      const chunk = await this.checkBatch(cleaned.slice(start, start + size), checkOptions);
+      results.push(...chunk.data.results);
+      durationMs += chunk.data.durationMs;
+      if (chunk.usage.unitsCharged !== null) {
+        unitsCharged = (unitsCharged ?? 0) + chunk.usage.unitsCharged;
+      }
+      usage = { ...chunk.usage, warning: chunk.usage.warning ?? usage.warning };
+    }
+    return {
+      data: { results, count: results.length, durationMs },
+      usage: { ...usage, unitsCharged },
+    };
+  }
+}

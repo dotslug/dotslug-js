@@ -1,0 +1,59 @@
+{
+  "name": "dotslug-sdk",
+  "version": "0.1.0",
+  "description": "Official zero-dependency TypeScript/JavaScript SDK for the Dotslug domain & username availability API: 30 TLDs, 30 handles, 3-state verdicts, registrar prices.",
+  "keywords": [
+    "dotslug",
+    "domain-availability",
+    "domain-checker",
+    "username-checker",
+    "handle-checker",
+    "brand-name",
+    "registrar-pricing",
+    "typescript",
+    "sdk",
+    "api-client"
+  ],
+  "license": "MIT",
+  "homepage": "https://dotslug.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dotslug/dotslug-js.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dotslug/dotslug-js/issues"
+  },
+  "author": {
+    "name": "Dotslug",
+    "url": "https://dotslug.com"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test .test-dist/client.test.js",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
