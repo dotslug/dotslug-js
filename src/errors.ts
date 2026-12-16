@@ -1,4 +1,4 @@
-import type { RecommendedPack } from './types.ts';
+import type { DotslugUsage, RecommendedPack } from './types.ts';
 
 export type DotslugErrorOptions = {
   statusCode?: number;
@@ -11,6 +11,8 @@ export type DotslugErrorOptions = {
   recommendedPack?: RecommendedPack | null;
   /** Seconds to wait before retrying (from `Retry-After`). */
   retryAfter?: number;
+  /** Quota and settlement headers (`X-Dotslug-*`) parsed from the HTTP response. */
+  usage?: DotslugUsage;
   /** Parsed JSON error body, or the raw text when the body is not JSON. */
   body?: unknown;
   cause?: unknown;
@@ -27,6 +29,7 @@ export class DotslugError extends Error {
   readonly requestedUnits?: number;
   readonly recommendedPack?: RecommendedPack | null;
   readonly retryAfter?: number;
+  readonly usage?: DotslugUsage;
   readonly body?: unknown;
 
   constructor(message: string, options: DotslugErrorOptions = {}) {
@@ -41,6 +44,7 @@ export class DotslugError extends Error {
     this.requestedUnits = options.requestedUnits;
     this.recommendedPack = options.recommendedPack;
     this.retryAfter = options.retryAfter;
+    this.usage = options.usage;
     this.body = options.body;
   }
 }

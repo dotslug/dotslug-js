@@ -149,6 +149,7 @@ async function decodeResponse(response: Response): Promise<JsonRecord> {
             ? null
             : undefined,
       retryAfter: retryAfter ?? undefined,
+      usage: parseUsage(response.headers),
       body: body ?? (trimmed || undefined),
     };
     if (response.status === 401) throw new AuthenticationError(message, opts);
@@ -160,6 +161,7 @@ async function decodeResponse(response: Response): Promise<JsonRecord> {
   if (!body) {
     throw new APIError(`Dotslug API returned invalid or non-object JSON (HTTP ${response.status}).`, {
       statusCode: response.status,
+      usage: parseUsage(response.headers),
       body: rawText.trim().slice(0, 200) || undefined,
     });
   }

@@ -209,6 +209,28 @@ describe('DotslugClient', () => {
     });
     const single = await singleClient.check('a');
     assert.equal(single.usage.refundStatus, 'open');
+
+    const errorClient = new DotslugClient({
+      apiKey: '',
+      fetch: mockFetch(() =>
+        json(
+          { error: { code: 'internal_error', message: 'Settlement timed out.' } },
+          500,
+          { 'X-Dotslug-Units-Charged': '3', 'X-Dotslug-Plan': 'prepaid', 'X-Dotslug-Refund-Status': 'debit_uncertain' },
+        ),
+      ).fetch,
+    });
+    await assert.rejects(errorClient.check('a'), (err: unknown) => {
+      assert.ok(err instanceof APIError);
+      assert.deepEqual(err.usage, {
+        remaining: null,
+        plan: 'prepaid',
+        unitsCharged: 3,
+        refundStatus: 'debit_uncertain',
+        warning: null,
+      });
+      return true;
+    });
   });
 
   it('checkAll rejects chunkSize above the API limit', async () => {
